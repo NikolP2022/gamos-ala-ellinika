@@ -151,6 +151,7 @@ function renderForm(mi,existing){
   +field('ΔΕΞΙΩΣΗ','mfReception',x.reception,'placeholder="π.χ. Κτήμα …" autocomplete="off"')
   +field('ΤΗΛΕΦΩΝΟ ΕΠΙΚΟΙΝΩΝΙΑΣ','mfPhone',x.phone,'type="tel" placeholder="69…" autocomplete="off"')
   +field('ΣΥΝΕΡΓΑΤΕΣ Φ/Β','mfCollab',x.collab,'placeholder="π.χ. Φ: Panos, Β: Ηλίας" autocomplete="off"')
+  +'<label style="'+CSS.label+'"><input type="checkbox" id="mfPhotoOnly" '+(x.photoOnly?'checked ':'')+'style="width:22px;height:22px;vertical-align:middle"> 📸 ΜΟΝΟ ΦΩΤΟΓΡΑΦΙΚΗ ΚΑΛΥΨΗ (χωρίς βίντεο)</label>'
   +field('ΠΑΚΕΤΟ / ΤΙΜΗ (€)','mfPackage',x.packagePrice,'inputmode="decimal" placeholder="π.χ. 1200" autocomplete="off"')
   +field('ΠΡΟΚΑΤΑΒΟΛΗ (€)','mfDeposit',x.deposit,'inputmode="decimal" placeholder="π.χ. 300" autocomplete="off"')
   +field('ΥΠΟΛΟΙΠΟ (€) — αν το αφήσεις κενό, υπολογίζεται μόνο του','mfBalance',x.balance,'inputmode="decimal" placeholder="π.χ. 900" autocomplete="off"')
@@ -170,7 +171,7 @@ function renderForm(mi,existing){
    month:month,date:date,type:val('mfType'),names:val('mfNames'),time:val('mfTime'),
    church:val('mfChurch'),reception:val('mfReception'),phone:val('mfPhone'),
    collab:val('mfCollab'),packagePrice:val('mfPackage'),deposit:val('mfDeposit'),
-   balance:val('mfBalance'),notes:val('mfNotes'),updatedAt:new Date().toISOString()
+   balance:val('mfBalance'),notes:val('mfNotes'),photoOnly:document.getElementById('mfPhotoOnly').checked,updatedAt:new Date().toISOString()
   };
   if(existing){
    var idx=items.findIndex(function(i){return String(i.id)===String(existing.id);});
@@ -243,10 +244,71 @@ async function openIlias(){
   if(raw!==lastRaw){load();renderIlias();setStatus('☁️ Συγχρονισμένο ✓ σε όλες τις συσκευές',true);}
  },4000);
 }
+
+function isPhotoOnly(x){
+ if(x.photoOnly===true)return true;
+ var c=normTxt(x.collab),all=c+' '+normTxt(x.notes);
+ if(all.indexOf('μονο φωτογραφ')>=0)return true;
+ if(isIlias(x))return false;
+ if(c.indexOf('β:')>=0||c.indexOf('β :')>=0||c.indexOf('βιντεο')>=0)return false;
+ return c.indexOf('panos')>=0||c.indexOf('πανος')>=0;
+}
+function photoOnlyItems(){
+ return items.filter(isPhotoOnly).slice().sort(function(a,b){
+  return (Number(a.month)-Number(b.month))||String(a.date||'9999').localeCompare(String(b.date||'9999'));
+ });
+}
+function renderPhotoOnly(){
+ view={name:'photoOnly',month:view.month,editId:null};
+ var mine=photoOnlyItems();
+ var html='<div style="'+CSS.wrap+'">'
+  +header('ΣΥΝΕΡΓΑΤΕΣ','photoClose','ΜΥΣΤΗΡΙΑ ΜΟΝΟ ΦΩΤΟΓΡΑΦΙΚΗ ΚΑΛΥΨΗ ΓΙΑ ΤΟ 2027',
+    'Σύνολο: '+mine.length+(mine.length===1?' μυστήριο':' μυστήρια')+' · ενημερώνεται αυτόματα από τον φάκελο ΜΥΣΤΗΡΙΑ 2027');
+ if(!mine.length){
+  html+='<div style="'+CSS.empty+'">Δεν υπάρχει ακόμη μυστήριο μόνο με φωτογραφική κάλυψη για το 2027.<br>Όταν σε ένα μυστήριο σημειώσεις «Μόνο φωτογραφική κάλυψη», θα εμφανιστεί εδώ μόνο του.</div>';
+ }
+ MONTHS.forEach(function(name,mi){
+  var inMonth=mine.filter(function(x){return Number(x.month)===mi;});
+  if(!inMonth.length)return;
+  html+='<div style="display:flex;align-items:center;gap:10px;margin:22px 0 12px">'
+   +'<span style="flex:1;font-size:24px;font-weight:800;color:#332d28">📁 '+name+' 2027</span>'
+   +'<span style="'+CSS.count+'">'+inMonth.length+(inMonth.length===1?' μυστήριο':' μυστήρια')+'</span></div>'
+   +inMonth.map(function(x){return cardHtml(x,true);}).join('');
+ });
+ html+='<p style="text-align:center;color:#786b5d;font-size:16px;font-weight:700;margin:18px 0 0">Για αλλαγές, άνοιξε τον φάκελο 📁 ΜΥΣΤΗΡΙΑ 2027 — εδώ ενημερώνονται αυτόματα.</p></div>';
+ board.innerHTML=html;
+ document.getElementById('photoClose').onclick=closeBoard;
+ board.scrollTop=0;
+}
+async function openPhotoOnly(){
+ load();
+ var old=document.getElementById('mystiriaBoard');if(old)old.remove();
+ var menu=document.getElementById('sideMenu');if(menu)menu.classList.add('hidden');
+ board=document.createElement('div');board.id='mystiriaBoard';
+ board.style.cssText='position:fixed;inset:0;z-index:9999;overflow:auto;background:#f7f1e8;color:#332d28;font-family:Georgia,"Times New Roman",serif;padding:18px 14px 40px;box-sizing:border-box';
+ document.body.appendChild(board);
+ renderPhotoOnly();
+ setStatus('☁️ Φόρτωση από τον συγχρονισμό…');
+ try{
+  if(typeof syncReconcile==='function')await syncReconcile();
+  load();renderPhotoOnly();
+  setStatus('☁️ Συγχρονισμένο ✓ — ό,τι αλλάζει στα ΜΥΣΤΗΡΙΑ 2027 ενημερώνεται εδώ αυτόματα',true);
+ }catch(e){
+  setStatus('⚠️ Δεν έγινε σύνδεση με τον συγχρονισμό αυτή τη στιγμή — βλέπεις όσα έχει αυτή η συσκευή.',false);
+ }
+ if(refreshTimer)clearInterval(refreshTimer);
+ refreshTimer=setInterval(function(){
+  if(!board){clearInterval(refreshTimer);refreshTimer=null;return;}
+  if(view.name!=='photoOnly')return;
+  var raw=localStorage.getItem(KEY)||'[]';
+  if(raw!==lastRaw){load();renderPhotoOnly();setStatus('☁️ Συγχρονισμένο ✓ σε όλες τις συσκευές',true);}
+ },4000);
+}
+window.openPhotoOnly2027=openPhotoOnly;
 window.openIlias2027=openIlias;
 function injectIliasFolder(){
  var mount=document.getElementById('detailMount');
- if(!mount||document.getElementById('ilias2027Folder'))return;
+ if(!mount||(document.getElementById('ilias2027Folder')&&document.getElementById('photo2027Folder')))return;
  var head=mount.querySelector('h2');
  if(!head||head.textContent.indexOf('ΣΥΝΕΡΓΑΤΕΣ')<0)return;
  var b=document.createElement('button');
@@ -257,8 +319,22 @@ function injectIliasFolder(){
  b.innerHTML='<span style="font-size:28px">📁</span><span style="flex:1">ΜΥΣΤΗΡΙΑ ΠΟΥ ΔΟΘΗΚΑΝ ΣΤΟΝ ΗΛΙΑ ΓΙΑ ΤΟ 2027</span><span style="'+CSS.count+'">'+c+'</span><span style="'+CSS.arrow+'">›</span>';
  b.onclick=openIlias;
  var folders=document.getElementById('collabFolders');
- if(folders)folders.insertBefore(b,folders.firstChild);
- else mount.appendChild(b);
+ if(!document.getElementById('ilias2027Folder')){
+  if(folders)folders.insertBefore(b,folders.firstChild);
+  else mount.appendChild(b);
+ }
+ if(!document.getElementById('photo2027Folder')){
+  var pb=document.createElement('button');
+  pb.type='button';pb.id='photo2027Folder';pb.className='collab-folder';
+  pb.style.cssText=b.style.cssText;
+  var pc=photoOnlyItems().length;
+  pb.innerHTML='<span style="font-size:28px">📁</span><span style="flex:1">ΜΥΣΤΗΡΙΑ ΜΟΝΟ ΦΩΤΟΓΡΑΦΙΚΗ ΚΑΛΥΨΗ ΓΙΑ ΤΟ 2027</span><span style="'+CSS.count+'">'+pc+'</span><span style="'+CSS.arrow+'">›</span>';
+  pb.onclick=openPhotoOnly;
+  var il=document.getElementById('ilias2027Folder');
+  if(il&&il.parentNode)il.parentNode.insertBefore(pb,il.nextSibling);
+  else if(folders)folders.appendChild(pb);
+  else mount.appendChild(pb);
+ }
 }
 if(window.MutationObserver){
  var mo=new MutationObserver(function(){injectIliasFolder();});
@@ -307,4 +383,5 @@ window.openMystiria2027=openBoard;
 var qs=new URLSearchParams(location.search);
 if(qs.get('mystiria')==='2027')window.addEventListener('load',openBoard);
 if(qs.get('synergates')==='ilias2027')window.addEventListener('load',openIlias);
+if(qs.get('synergates')==='fotografia2027')window.addEventListener('load',openPhotoOnly);
 })();
