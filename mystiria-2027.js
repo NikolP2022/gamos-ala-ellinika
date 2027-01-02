@@ -32,6 +32,7 @@ function setStatus(text,ok){
 }
 async function save(){
  localStorage.setItem(KEY,JSON.stringify(items));
+ try{reconcileDates2027();}catch(e){}
  lastRaw=localStorage.getItem(KEY)||'[]';
  setStatus('☁️ Αποθήκευση και συγχρονισμός σε όλες τις συσκευές…');
  var ok=false;
@@ -191,6 +192,138 @@ function renderForm(mi,existing){
  board.scrollTop=0;
 }
 
+
+/* ===== ΚΑΝΟΝΑΣ ΗΜΕΡΟΜΗΝΙΩΝ 2027 (2027-01-02) =====
+   Κάθε μυστήριο του φακέλου ΜΥΣΤΗΡΙΑ 2027 γράφεται αυτόματα στις
+   ΔΕΣΜΕΥΜΕΝΕΣ ΗΜΕΡΟΜΗΝΙΕΣ 2027 και βγαίνει από τα ΕΛΕΥΘΕΡΑ
+   ΣΑΒΒΑΤΟΚΥΡΙΑΚΑ 2027. Αν διαγραφεί/αλλάξει ημερομηνία, η παλιά
+   ημερομηνία φεύγει από τις δεσμευμένες και επιστρέφει στα ελεύθερα. */
+var DESM_KEY='gamos_desmevmenes_2027_v1';
+var ELE_KEY='gamos_eleythera_2027_v1';
+var RULE_KEY='gamos_kanonas_2027_v1';
+var DESM_SEED=[[1,'21/2'],[2,'13/3'],[2,'6/3'],[2,'07/3'],[4,'16/5'],[4,'9/5'],[4,'08/5 ×2'],[4,'29/5 Ηλίας'],[5,'26/6'],[5,'05/6 ×2'],[5,'6/6'],[6,'03/7'],[6,'24/7'],[8,'11/9'],[8,'25/9'],[8,'26/9'],[8,'04/9 Ηλίας'],[8,'18/9'],[9,'2/10'],[9,'29/10']];
+var ELE_SEED={sat:[[2,9,16,23,30],[6,13,20,27],[20,27],[3,10,17,24],[1,15,22],[12,19],[10,17,31],[7,14,21,28],[],[9,16,23,30],[6,13,20,27],[4,11,18,25]],sun:[[3,10,17,24,31],[7,14,28],[14,21,28],[4,11,18,25],[2,23,30],[13,20,27],[4,11,18,25],[1,8,15,22,29],[5,12,19],[3,10,17,24,31],[7,14,21,28],[5,12,19,26]]};
+function pad2(n){return (n<10?'0':'')+n;}
+function isoOf(y,m,d){return y+'-'+pad2(m)+'-'+pad2(d);}
+function validIso(iso){
+ var m=/^2027-(\d{2})-(\d{2})$/.exec(String(iso||''));if(!m)return false;
+ var mo=Number(m[1]),da=Number(m[2]);
+ var dt=new Date(2027,mo-1,da);
+ return dt.getFullYear()===2027&&dt.getMonth()===mo-1&&dt.getDate()===da;
+}
+function parseReservedIso(text){
+ var m=/^\s*(\d{1,2})\/(\d{1,2})/.exec(String(text||''));if(!m)return null;
+ var iso=isoOf(2027,Number(m[2]),Number(m[1]));
+ return validIso(iso)?iso:null;
+}
+function isPlainReserved(text){
+ return /^\s*\d{1,2}\/\d{1,2}(\s*×\s*\d+)?\s*$/.test(String(text||''));
+}
+function loadJsonKey(key,fallback){
+ try{var x=JSON.parse(localStorage.getItem(key)||'null');if(x!==null&&x!==undefined)return x;}catch(e){}
+ return fallback;
+}
+function reconcileDates2027(){
+ /* Ασφάλεια νέας συσκευής: χωρίς τοπικά μυστήρια δεν αγγίζουμε τίποτα,
+    μέχρι να κατέβει ο συγχρονισμός. */
+ if(localStorage.getItem(KEY)===null)return null;
+ var mysteries=loadJsonKey(KEY,[]);
+ if(!Array.isArray(mysteries))mysteries=[];
+ var dated=mysteries.filter(function(x){return x&&validIso(x.date);})
+  .slice().sort(function(a,b){return String(a.date).localeCompare(String(b.date));});
+ var mysteryDates={};
+ dated.forEach(function(x){mysteryDates[x.date]=true;});
+ /* --- Δεσμευμένες: χειροκίνητες κρατιούνται, αυτόματες ξαναχτίζονται --- */
+ var desm=loadJsonKey(DESM_KEY,null);
+ if(!Array.isArray(desm))desm=DESM_SEED.map(function(sd,i){return{id:'seed-'+i,month:sd[0],text:sd[1]};});
+ var manual=desm.filter(function(x){
+  if(!x||x.auto)return false;
+  var iso=parseReservedIso(x.text);
+  /* Απλή εγγραφή ημερομηνίας που αντιστοιχεί σε μυστήριο αντικαθίσταται
+     από την αυτόματη (με είδος/ονόματα) — χωρίς διπλότυπα, και τα ×2
+     φαίνονται ως δύο ξεχωριστές εγγραφές. */
+  if(iso&&mysteryDates[iso]&&isPlainReserved(x.text))return false;
+  return true;
+ });
+ var auto=dated.map(function(x){
+  var p=x.date.split('-');
+  return{id:'auto-'+x.id,month:Number(p[1])-1,date:x.date,auto:true,mysteryId:String(x.id),
+   text:p[2]+'/'+p[1]+' '+(x.type||'Μυστήριο')+(x.names?' — '+x.names:'')};
+ });
+ var newDesm=manual.concat(auto).sort(function(a,b){
+  var ma=Number(a.month),mb=Number(b.month);
+  if(ma!==mb)return ma-mb;
+  var da=parseReservedIso(a.text)||'9999',db=parseReservedIso(b.text)||'9999';
+  if(da!==db)return da<db?-1:1;
+  return (a.auto?0:1)-(b.auto?0:1);
+ });
+ /* --- Ελεύθερα Σαββατοκύριακα --- */
+ var ele=loadJsonKey(ELE_KEY,null);
+ if(!ele||!Array.isArray(ele.sat)||!Array.isArray(ele.sun))ele=JSON.parse(JSON.stringify(ELE_SEED));
+ var meta=loadJsonKey(RULE_KEY,null);
+ var firstRun=!meta||!Array.isArray(meta.autoRemoved);
+ var autoRemoved=firstRun?[]:meta.autoRemoved.slice();
+ var blocked={};
+ dated.forEach(function(x){blocked[x.date]=true;});
+ manual.forEach(function(x){var iso=parseReservedIso(x.text);if(iso)blocked[iso]=true;});
+ function kindOf(iso){
+  var p=iso.split('-');var dow=new Date(2027,Number(p[1])-1,Number(p[2])).getDay();
+  return dow===6?'sat':(dow===0?'sun':null);
+ }
+ if(firstRun){
+  /* Πρώτη εφαρμογή: όποιο Σαβ/Κυρ λείπει από τα ελεύθερα επειδή είναι
+     μυστήριο ή χειροκίνητα δεσμευμένο, σημειώνεται ως «αυτόματα
+     αφαιρεμένο» ώστε να επιστρέψει αν ποτέ ελευθερωθεί. */
+  Object.keys(blocked).forEach(function(iso){
+   var kind=kindOf(iso);if(!kind)return;
+   var p=iso.split('-'),mi=Number(p[1])-1,day=Number(p[2]);
+   if((ele[kind][mi]||[]).indexOf(day)<0&&autoRemoved.indexOf(iso)<0)autoRemoved.push(iso);
+  });
+ }
+ var changed=false;
+ Object.keys(blocked).forEach(function(iso){
+  var kind=kindOf(iso);if(!kind)return;
+  var p=iso.split('-'),mi=Number(p[1])-1,day=Number(p[2]);
+  var arr=ele[kind][mi]||[];
+  if(arr.indexOf(day)>=0){
+   ele[kind][mi]=arr.filter(function(d){return d!==day;});changed=true;
+  }
+  if(autoRemoved.indexOf(iso)<0){autoRemoved.push(iso);changed=true;}
+ });
+ autoRemoved=autoRemoved.filter(function(iso){
+  if(blocked[iso])return true;
+  var kind=kindOf(iso);
+  if(kind&&validIso(iso)){
+   var p=iso.split('-'),mi=Number(p[1])-1,day=Number(p[2]);
+   if((ele[kind][mi]||[]).indexOf(day)<0){
+    ele[kind][mi]=(ele[kind][mi]||[]).concat([day]).sort(function(a,b){return a-b;});
+    changed=true;
+   }
+  }
+  return false;
+ });
+ var newMeta={autoRemoved:autoRemoved.sort(),updatedAt:new Date().toISOString()};
+ if(JSON.stringify(desm)!==JSON.stringify(newDesm)){localStorage.setItem(DESM_KEY,JSON.stringify(newDesm));changed=true;}
+ if(changed||localStorage.getItem(ELE_KEY)===null)localStorage.setItem(ELE_KEY,JSON.stringify(ele));
+ if(firstRun||JSON.stringify((meta||{}).autoRemoved||[])!==JSON.stringify(newMeta.autoRemoved)){
+  localStorage.setItem(RULE_KEY,JSON.stringify(newMeta));changed=true;
+ }
+ return{changed:changed,desm:newDesm,ele:ele,
+  freeSat:ele.sat.reduce(function(n,a){return n+(a?a.length:0);},0),
+  freeSun:ele.sun.reduce(function(n,a){return n+(a?a.length:0);},0),
+  autoCount:auto.length,manualCount:manual.length};
+}
+window.reconcileGamosDates2027=reconcileDates2027;
+async function reconcileAndSync2027(){
+ var r=null;
+ try{r=reconcileDates2027();}catch(e){}
+ if(r&&r.changed){
+  try{if(typeof syncPushConfirmed==='function')await syncPushConfirmed();}catch(e){}
+  try{load();}catch(e){}
+ }
+ return r;
+}
+
 function normTxt(s){return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');}
 function isIlias(x){return normTxt(x.collab).indexOf('ηλια')>=0||normTxt(x.collab).indexOf('ilias')>=0;}
 function iliasItems(){
@@ -231,6 +364,7 @@ async function openIlias(){
  setStatus('☁️ Φόρτωση από τον συγχρονισμό…');
  try{
   if(typeof syncReconcile==='function')await syncReconcile();
+  await reconcileAndSync2027();
   load();renderIlias();
   setStatus('☁️ Συγχρονισμένο ✓ — ό,τι αλλάζει στα ΜΥΣΤΗΡΙΑ 2027 ενημερώνεται εδώ αυτόματα',true);
  }catch(e){
@@ -291,6 +425,7 @@ async function openPhotoOnly(){
  setStatus('☁️ Φόρτωση από τον συγχρονισμό…');
  try{
   if(typeof syncReconcile==='function')await syncReconcile();
+  await reconcileAndSync2027();
   load();renderPhotoOnly();
   setStatus('☁️ Συγχρονισμένο ✓ — ό,τι αλλάζει στα ΜΥΣΤΗΡΙΑ 2027 ενημερώνεται εδώ αυτόματα',true);
  }catch(e){
@@ -360,6 +495,7 @@ async function openBoard(){
  setStatus('☁️ Φόρτωση από τον συγχρονισμό…');
  try{
   if(typeof syncReconcile==='function')await syncReconcile();
+  await reconcileAndSync2027();
   load();
   if(view.name==='months')renderMonths();
   setStatus('☁️ Συγχρονισμένο ✓ — ό,τι γράφεις εδώ εμφανίζεται σε όλες τις συσκευές σου',true);
@@ -384,4 +520,7 @@ var qs=new URLSearchParams(location.search);
 if(qs.get('mystiria')==='2027')window.addEventListener('load',openBoard);
 if(qs.get('synergates')==='ilias2027')window.addEventListener('load',openIlias);
 if(qs.get('synergates')==='fotografia2027')window.addEventListener('load',openPhotoOnly);
+window.addEventListener('load',function(){
+ setTimeout(function(){reconcileAndSync2027();},2600);
+});
 })();

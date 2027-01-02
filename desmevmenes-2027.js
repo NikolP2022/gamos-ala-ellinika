@@ -19,6 +19,16 @@ async function save(statusEl){
 }
 function openBoard(){
  items=load();
+function ruleRefresh(){
+ try{
+  localStorage.setItem(KEY,JSON.stringify(items));
+  if(typeof window.reconcileGamosDates2027==='function'){
+   var r=window.reconcileGamosDates2027();
+   if(r&&Array.isArray(r.desm))items=r.desm;
+  }
+ }catch(e){}
+}
+ ruleRefresh();
  var old=document.getElementById('desmevmenesBoard');if(old)old.remove();
  var menu=document.getElementById('sideMenu');if(menu)menu.classList.add('hidden');
  var d=document.createElement('div');d.id='desmevmenesBoard';
@@ -28,6 +38,11 @@ function openBoard(){
   var cards=MONTHS.map(function(name,mi){
    var mine=items.filter(function(x){return x.month===mi;});
    var rows=mine.length?mine.map(function(x){
+    if(x.auto){
+     return '<div style="display:flex;align-items:center;gap:6px;padding:7px 2px;border-bottom:1px solid #e3d4c2">'
+      +'<span style="flex:1;font-size:19px;font-weight:700">◆ '+esc(x.text)+'</span>'
+      +'<span title="Από τον φάκελο ΜΥΣΤΗΡΙΑ 2027" style="font-size:15px;color:#786b5d;font-weight:700">📁</span></div>';
+    }
     return '<div style="display:flex;align-items:center;gap:6px;padding:7px 2px;border-bottom:1px solid #e3d4c2">'
      +'<span style="flex:1;font-size:19px;font-weight:700">◆ '+esc(x.text)+'</span>'
      +'<button data-edit="'+esc(x.id)+'" title="Επεξεργασία" style="border:0;background:#e3d4c2;border-radius:8px;padding:7px 10px;cursor:pointer">✏️</button>'
@@ -46,6 +61,7 @@ function openBoard(){
    +'<div style="clear:both;text-align:center;padding-top:8px"><div style="font-size:56px;line-height:1;color:#344b43;font-weight:800">2027</div>'
    +'<h2 style="margin:8px 0 4px;font-size:27px;letter-spacing:1px">ΓΑΜΟΙ • ΒΑΠΤΙΣΕΙΣ</h2>'
    +'<p style="margin:0 0 6px;color:#786b5d;font-size:18px;font-weight:700">Δεσμευμένες ημερομηνίες</p>'
+   +'<p style="margin:0 0 6px;color:#786b5d;font-size:16px;font-weight:700">📁 = αυτόματα από τα ΜΥΣΤΗΡΙΑ 2027 · κάθε νέα ημερομηνία μπαίνει εδώ και βγαίνει από τα ελεύθερα Σαββατοκύριακα</p>'
    +'<p id="desmSync" style="margin:0 0 20px;color:#344b43;font-weight:700">☁️ Συγχρονισμός σε όλες τις συσκευές</p></div>'
    +'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px">'+cards+'</div></div>';
   var statusEl=document.getElementById('desmSync');
@@ -55,7 +71,7 @@ function openBoard(){
    var inp=d.querySelector('[data-new="'+mi+'"]');
    var t=(inp.value||'').trim();if(!t){inp.focus();return;}
    items.push({id:'d'+Date.now()+'-'+Math.random().toString(36).slice(2,7),month:mi,text:t});
-   render();await save(document.getElementById('desmSync'));
+   ruleRefresh();render();await save(document.getElementById('desmSync'));
   };});
   d.querySelectorAll('[data-new]').forEach(function(inp){inp.addEventListener('keydown',function(e){
    if(e.key==='Enter'){var b=d.querySelector('[data-add="'+inp.getAttribute('data-new')+'"]');if(b)b.click();}
@@ -63,16 +79,17 @@ function openBoard(){
   d.querySelectorAll('[data-edit]').forEach(function(b){b.onclick=async function(){
    var x=items.find(function(i){return String(i.id)===b.getAttribute('data-edit');});if(!x)return;
    var t=prompt('Επεξεργασία ημερομηνίας:',x.text);if(t===null)return;t=t.trim();if(!t)return;
-   x.text=t;render();await save(document.getElementById('desmSync'));
+   x.text=t;ruleRefresh();render();await save(document.getElementById('desmSync'));
   };});
   d.querySelectorAll('[data-del]').forEach(function(b){b.onclick=async function(){
    var x=items.find(function(i){return String(i.id)===b.getAttribute('data-del');});if(!x)return;
    if(!confirm('Να διαγραφεί το «'+x.text+'»;'))return;
    items=items.filter(function(i){return String(i.id)!==String(x.id);});
-   render();await save(document.getElementById('desmSync'));
+   ruleRefresh();render();await save(document.getElementById('desmSync'));
   };});
  }
  render();
+ try{if(typeof syncPushConfirmed==='function')syncPushConfirmed();}catch(e){}
 }
 window.openDesmevmenes2027=openBoard;
 if(new URLSearchParams(location.search).get('desmevmenes')==='2027')window.addEventListener('load',openBoard);
