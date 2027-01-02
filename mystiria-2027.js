@@ -89,7 +89,7 @@ function renderMonths(){
  });
  window.scrollTo(0,0);board.scrollTop=0;
 }
-function cardHtml(x){
+function cardHtml(x,noEdit){
  var bal=balanceOf(x);
  var lines=[];
  if(x.date)lines.push('📅 <b>'+esc(fmtDate(x.date))+'</b>'+(x.time?' &nbsp;🕐 '+esc(x.time):''));
@@ -106,7 +106,7 @@ function cardHtml(x){
  if(x.notes)lines.push('📝 '+esc(x.notes).replace(/\n/g,'<br>'));
  return '<div style="'+CSS.card+'"><div style="'+CSS.cardHead+'">'
   +'<div style="'+CSS.cardTitle+'">'+esc(x.type||'Μυστήριο')+(x.names?' — '+esc(x.names):'')+'</div>'
-  +'<button class="myst-edit" data-id="'+esc(x.id)+'" title="Επεξεργασία" style="'+CSS.editBtn+'">✏️</button></div>'
+  +(noEdit?'':'<button class="myst-edit" data-id="'+esc(x.id)+'" title="Επεξεργασία" style="'+CSS.editBtn+'">✏️</button>')+'</div>'
   +lines.map(function(l){return '<div style="'+CSS.line+'">'+l+'</div>';}).join('')
   +'</div>';
 }
@@ -189,6 +189,86 @@ function renderForm(mi,existing){
  };
  board.scrollTop=0;
 }
+
+function normTxt(s){return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');}
+function isIlias(x){return normTxt(x.collab).indexOf('ηλια')>=0||normTxt(x.collab).indexOf('ilias')>=0;}
+function iliasItems(){
+ return items.filter(isIlias).slice().sort(function(a,b){
+  return (Number(a.month)-Number(b.month))||String(a.date||'9999').localeCompare(String(b.date||'9999'));
+ });
+}
+function renderIlias(){
+ view={name:'ilias',month:view.month,editId:null};
+ var mine=iliasItems();
+ var html='<div style="'+CSS.wrap+'">'
+  +header('ΣΥΝΕΡΓΑΤΕΣ','iliasClose','ΜΥΣΤΗΡΙΑ ΠΟΥ ΔΟΘΗΚΑΝ ΣΤΟΝ ΗΛΙΑ ΓΙΑ ΤΟ 2027',
+    'Σύνολο: '+mine.length+(mine.length===1?' μυστήριο':' μυστήρια')+' · ενημερώνεται αυτόματα από τον φάκελο ΜΥΣΤΗΡΙΑ 2027');
+ if(!mine.length){
+  html+='<div style="'+CSS.empty+'">Δεν έχει δοθεί ακόμη μυστήριο στον Ηλία για το 2027.<br>Όταν σε ένα μυστήριο γράψεις «Β: Ηλίας», θα εμφανιστεί εδώ μόνο του.</div>';
+ }
+ MONTHS.forEach(function(name,mi){
+  var inMonth=mine.filter(function(x){return Number(x.month)===mi;});
+  if(!inMonth.length)return;
+  html+='<div style="display:flex;align-items:center;gap:10px;margin:22px 0 12px">'
+   +'<span style="flex:1;font-size:24px;font-weight:800;color:#332d28">📁 '+name+' 2027</span>'
+   +'<span style="'+CSS.count+'">'+inMonth.length+(inMonth.length===1?' μυστήριο':' μυστήρια')+'</span></div>'
+   +inMonth.map(function(x){return cardHtml(x,true);}).join('');
+ });
+ html+='<p style="text-align:center;color:#786b5d;font-size:16px;font-weight:700;margin:18px 0 0">Για αλλαγές, άνοιξε τον φάκελο 📁 ΜΥΣΤΗΡΙΑ 2027 — εδώ ενημερώνονται αυτόματα.</p></div>';
+ board.innerHTML=html;
+ document.getElementById('iliasClose').onclick=closeBoard;
+ board.scrollTop=0;
+}
+async function openIlias(){
+ load();
+ var old=document.getElementById('mystiriaBoard');if(old)old.remove();
+ var menu=document.getElementById('sideMenu');if(menu)menu.classList.add('hidden');
+ board=document.createElement('div');board.id='mystiriaBoard';
+ board.style.cssText='position:fixed;inset:0;z-index:9999;overflow:auto;background:#f7f1e8;color:#332d28;font-family:Georgia,"Times New Roman",serif;padding:18px 14px 40px;box-sizing:border-box';
+ document.body.appendChild(board);
+ renderIlias();
+ setStatus('☁️ Φόρτωση από τον συγχρονισμό…');
+ try{
+  if(typeof syncReconcile==='function')await syncReconcile();
+  load();renderIlias();
+  setStatus('☁️ Συγχρονισμένο ✓ — ό,τι αλλάζει στα ΜΥΣΤΗΡΙΑ 2027 ενημερώνεται εδώ αυτόματα',true);
+ }catch(e){
+  setStatus('⚠️ Δεν έγινε σύνδεση με τον συγχρονισμό αυτή τη στιγμή — βλέπεις όσα έχει αυτή η συσκευή.',false);
+ }
+ if(refreshTimer)clearInterval(refreshTimer);
+ refreshTimer=setInterval(function(){
+  if(!board){clearInterval(refreshTimer);refreshTimer=null;return;}
+  if(view.name!=='ilias')return;
+  var raw=localStorage.getItem(KEY)||'[]';
+  if(raw!==lastRaw){load();renderIlias();setStatus('☁️ Συγχρονισμένο ✓ σε όλες τις συσκευές',true);}
+ },4000);
+}
+window.openIlias2027=openIlias;
+function injectIliasFolder(){
+ var mount=document.getElementById('detailMount');
+ if(!mount||document.getElementById('ilias2027Folder'))return;
+ var head=mount.querySelector('h2');
+ if(!head||head.textContent.indexOf('ΣΥΝΕΡΓΑΤΕΣ')<0)return;
+ var b=document.createElement('button');
+ b.type='button';b.id='ilias2027Folder';b.className='collab-folder';
+ b.style.cssText='display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:#fffdf9;border:2px solid #344b43;border-radius:16px;padding:18px 16px;margin:0 0 14px;cursor:pointer;box-shadow:0 5px 18px #0000000c;font-family:inherit;font-size:20px;font-weight:800;color:#332d28;line-height:1.35';
+ load();
+ var c=iliasItems().length;
+ b.innerHTML='<span style="font-size:28px">📁</span><span style="flex:1">ΜΥΣΤΗΡΙΑ ΠΟΥ ΔΟΘΗΚΑΝ ΣΤΟΝ ΗΛΙΑ ΓΙΑ ΤΟ 2027</span><span style="'+CSS.count+'">'+c+'</span><span style="'+CSS.arrow+'">›</span>';
+ b.onclick=openIlias;
+ var folders=document.getElementById('collabFolders');
+ if(folders)folders.insertBefore(b,folders.firstChild);
+ else mount.appendChild(b);
+}
+if(window.MutationObserver){
+ var mo=new MutationObserver(function(){injectIliasFolder();});
+ window.addEventListener('load',function(){
+  var mount=document.getElementById('detailMount');
+  if(mount)mo.observe(mount,{childList:true});
+  injectIliasFolder();
+ });
+}
+
 function closeBoard(){
  if(refreshTimer){clearInterval(refreshTimer);refreshTimer=null;}
  if(board){board.remove();board=null;}
@@ -224,5 +304,7 @@ async function openBoard(){
  },4000);
 }
 window.openMystiria2027=openBoard;
-if(new URLSearchParams(location.search).get('mystiria')==='2027')window.addEventListener('load',openBoard);
+var qs=new URLSearchParams(location.search);
+if(qs.get('mystiria')==='2027')window.addEventListener('load',openBoard);
+if(qs.get('synergates')==='ilias2027')window.addEventListener('load',openIlias);
 })();
